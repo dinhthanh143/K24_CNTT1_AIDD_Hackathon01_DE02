@@ -241,7 +241,7 @@ public class RentalService {
     rental.setCustomerName(request.getCustomerName().trim());
     rental.setStartDate(startDate);
     rental.setEndDate(endDate);
-    rental.setRentalFee((int) days * device.getDailyRate());
+    rental.setRentalFee(checkedAmount(days * device.getDailyRate()));
     rental.setDeposit(device.getDeposit());
     rental.setStatus(RentalStatus.RESERVED);
     return rentalRepository.save(rental);

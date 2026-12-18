@@ -1,11 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createRental, extendRental, fetchExtensions, fetchDevices, fetchHealth, fetchRentals, fetchReturnReport, pickUpRental, returnRental } from "./api/rentalsApi";
 
 const INITIAL_FORM = {
-  deviceId: "1",
+  deviceId: "",
   customerName: "",
-  startDate: "2026-12-24",
-  endDate: "2026-12-25",
+  startDate: "",
+  endDate: "",
 };
 
 const STATUS_LABELS = {
@@ -23,6 +23,8 @@ export default function App() {
   const [rentals, setRentals] = useState([]);
   const [form, setForm] = useState(INITIAL_FORM);
   const [filters, setFilters] = useState({ status: "", category: "", date: "" });
+  const currentFilters = useRef(filters);
+  const latestRefresh = useRef(0);
   const [banner, setBanner] = useState(null);
   const [extensionId, setExtensionId] = useState(null);
   const [newEndDate, setNewEndDate] = useState("");
@@ -73,13 +75,18 @@ export default function App() {
     }, ({ fee }) => `Đã gia hạn. Phí lần này: ${money(fee)}`);
   }
 
-  async function refreshList(nextFilters = filters) {
+  async function refreshList() {
+    const request = ++latestRefresh.current;
     try {
-      const [healthData, rentalsData] = await Promise.all([fetchHealth(), fetchRentals(nextFilters)]);
-      setToday(healthData.today);
-      setRentals(rentalsData.rentals);
+      const [healthData, rentalsData] = await Promise.all([fetchHealth(), fetchRentals(currentFilters.current)]);
+      if (request === latestRefresh.current) {
+        setToday(healthData.today);
+        setRentals(rentalsData.rentals);
+      }
     } catch (err) {
-      setBanner({ type: "err", text: err.message });
+      if (request === latestRefresh.current) {
+        setBanner({ type: "err", text: err.message });
+      }
     }
   }
 
@@ -113,9 +120,10 @@ export default function App() {
   }
 
   function changeFilter(field, value) {
-    const next = { ...filters, [field]: value };
+    const next = { ...currentFilters.current, [field]: value };
+    currentFilters.current = next;
     setFilters(next);
-    refreshList(next);
+    refreshList();
   }
 
   return (
@@ -128,7 +136,8 @@ export default function App() {
       <div className="card">
         <h3>Tạo đơn thuê</h3>
         <form className="form-grid" onSubmit={handleCreate}>
-          <select value={form.deviceId} onChange={(e) => setForm({ ...form, deviceId: e.target.value })}>
+          <select aria-label="Thiết bị cho thuê" required value={form.deviceId} onChange={(e) => setForm({ ...form, deviceId: e.target.value })}>
+            <option value="" disabled>Chọn thiết bị</option>
             {devices.map((device) => (
               <option key={device.id} value={device.id}>
                 {device.name} ({money(device.dailyRate)}/ngày)
@@ -142,10 +151,10 @@ export default function App() {
           />
           <span />
           <label>
-            Từ ngày <input type="date" value={form.startDate} onChange={(e) => setForm({ ...form, startDate: e.target.value })} />
+            Từ ngày <input type="date" required value={form.startDate} onChange={(e) => setForm({ ...form, startDate: e.target.value })} />
           </label>
           <label>
-            Đến ngày <input type="date" value={form.endDate} onChange={(e) => setForm({ ...form, endDate: e.target.value })} />
+            Đến ngày <input type="date" required value={form.endDate} onChange={(e) => setForm({ ...form, endDate: e.target.value })} />
           </label>
           <button type="submit">Tạo đơn</button>
         </form>

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { createRental, extendRental, fetchExtensions, fetchDevices, fetchHealth, fetchRentals, pickUpRental } from "./api/rentalsApi";
+import { createRental, extendRental, fetchExtensions, fetchDevices, fetchHealth, fetchRentals, fetchReturnReport, pickUpRental, returnRental } from "./api/rentalsApi";
 
 const INITIAL_FORM = {
   deviceId: "1",
@@ -27,6 +27,32 @@ export default function App() {
   const [extensionId, setExtensionId] = useState(null);
   const [newEndDate, setNewEndDate] = useState("");
   const [extensionHistory, setExtensionHistory] = useState(null);
+  const [returnId, setReturnId] = useState(null);
+  const [damageFee, setDamageFee] = useState("");
+  const [settlement, setSettlement] = useState(null);
+  const [reportDates, setReportDates] = useState({ from: "", to: "" });
+  const [report, setReport] = useState(null);
+
+  async function submitReturn(event) {
+    event.preventDefault();
+    await runAction(async () => {
+      const { rental } = await returnRental(returnId, damageFee === "" ? undefined : Number(damageFee));
+      setSettlement(rental);
+      setReturnId(null);
+      return rental;
+    }, (rental) => `Đã trả máy cho đơn #${rental.id}`);
+  }
+
+  async function loadReport(event) {
+    event.preventDefault();
+    setReport(null);
+    try {
+      setReport(await fetchReturnReport(reportDates.from, reportDates.to));
+      setBanner(null);
+    } catch (err) {
+      setBanner({ type: "err", text: err.message });
+    }
+  }
 
   async function showHistory(id) {
     try {
@@ -162,6 +188,12 @@ export default function App() {
                   {["RESERVED", "PICKED_UP"].includes(rental.status) && (
                     <button onClick={() => { setExtensionId(rental.id); setNewEndDate(""); }}>Gia hạn</button>
                   )}
+                  {rental.status === "PICKED_UP" && (
+                    <button onClick={() => { setReturnId(rental.id); setDamageFee(""); }}>Trả máy</button>
+                  )}
+                  {rental.status === "RETURNED" && (
+                    <button onClick={() => setSettlement(rental)}>Xem quyết toán</button>
+                  )}
                   <button onClick={() => showHistory(rental.id)}>Lịch sử gia hạn</button>
                   {rental.status === "RESERVED" && (
                     <button onClick={() => runAction(() => pickUpRental(rental.id), () => `Đã nhận máy cho đơn #${rental.id}`)}>
@@ -173,6 +205,28 @@ export default function App() {
             ))}
           </tbody>
         </table>
+        {returnId !== null && (
+          <form onSubmit={submitReturn} className="filter-row">
+            <label>Phí hư hỏng đơn #{returnId}
+              <input type="number" min="0" max="2147483647" step="1" value={damageFee}
+                onChange={(e) => setDamageFee(e.target.value)} />
+            </label>
+            <button type="submit">Xác nhận trả máy</button>
+            <button type="button" onClick={() => setReturnId(null)}>Đóng</button>
+          </form>
+        )}
+        {settlement && (
+          <section>
+            <h3>Quyết toán đơn #{settlement.id}</h3>
+            <ul>
+              <li>Ngày trả: {settlement.returnedDate}</li>
+              <li>Phí trễ: {money(settlement.lateFee)}</li>
+              <li>Phí hư hỏng: {money(settlement.damageFee)}</li>
+              <li>Hoàn cọc: {money(settlement.refundAmount)}</li>
+              <li>Thu thêm: {money(settlement.extraCharge)}</li>
+            </ul>
+          </section>
+        )}
         {extensionId !== null && (
           <form onSubmit={submitExtension} className="filter-row">
             <label>Ngày trả mới cho đơn #{extensionId}
@@ -197,6 +251,28 @@ export default function App() {
           </section>
         )}
       </div>
+      <section className="card">
+        <h3>Báo cáo trả máy</h3>
+        <form className="filter-row" onSubmit={loadReport}>
+          <label>Từ ngày báo cáo
+            <input type="date" required value={reportDates.from}
+              onChange={(e) => setReportDates({ ...reportDates, from: e.target.value })} />
+          </label>
+          <label>Đến ngày báo cáo
+            <input type="date" required value={reportDates.to}
+              onChange={(e) => setReportDates({ ...reportDates, to: e.target.value })} />
+          </label>
+          <button type="submit">Xem báo cáo</button>
+        </form>
+        {report && (
+          <ul>
+            <li>Số đơn đã trả: {report.returnedCount}</li>
+            <li>Số đơn trả trễ: {report.lateCount}</li>
+            <li>Tỷ lệ trả trễ: {report.lateRate}%</li>
+            <li>Doanh thu: {money(report.revenue)}</li>
+          </ul>
+        )}
+      </section>
     </div>
   );
 }

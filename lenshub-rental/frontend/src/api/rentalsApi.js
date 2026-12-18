@@ -31,6 +31,15 @@ async function postRentalAction(id, action, payload) {
   }));
 }
 
+export function returnRental(id, damageFee) {
+  return postRentalAction(id, "return", { damageFee });
+}
+
+export function fetchReturnReport(from, to) {
+  const query = new URLSearchParams({ from, to });
+  return fetch(`/api/rentals/return-report?${query}`).then(parseResponse);
+}
+
 export function extendRental(id, newEndDate) {
   return postRentalAction(id, "extend", { newEndDate });
 }

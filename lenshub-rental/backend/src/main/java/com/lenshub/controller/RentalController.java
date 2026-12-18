@@ -3,6 +3,9 @@ package com.lenshub.controller;
 import com.lenshub.dto.CreateRentalRequest;
 import com.lenshub.dto.ExtendRentalRequest;
 import com.lenshub.dto.ExtendRentalResponse;
+import com.lenshub.dto.ReturnReportResponse;
+import com.lenshub.exception.ApiException;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.lenshub.model.RentalExtension;
 import com.lenshub.model.Rental;
 import com.lenshub.service.RentalService;
@@ -27,6 +30,27 @@ public class RentalController {
       @RequestParam(required = false) String category,
       @RequestParam(required = false) String date) {
     return Map.of("rentals", rentalService.listRentals(status, category, date));
+  }
+
+  @GetMapping("/return-report")
+  public ReturnReportResponse getReturnReport(@RequestParam(required = false) String from,
+      @RequestParam(required = false) String to) {
+    return rentalService.getReturnReport(from, to);
+  }
+
+  @PostMapping("/{id}/return")
+  public Map<String, Rental> returnRental(@PathVariable Long id, @RequestBody(required = false) JsonNode request) {
+    int damageFee = 0;
+    if (request != null) {
+      JsonNode fee = request.get("damageFee");
+      if (!request.isObject() || (fee != null && (!fee.isIntegralNumber() || !fee.canConvertToInt() || fee.intValue() < 0))) {
+        throw new ApiException(HttpStatus.BAD_REQUEST, "damageFee must be a non-negative integer");
+      }
+      if (fee != null) {
+        damageFee = fee.intValue();
+      }
+    }
+    return Map.of("rental", rentalService.returnRental(id, damageFee));
   }
 
   @GetMapping("/{id}/extensions")

@@ -2,6 +2,7 @@ package com.lenshub.service;
 
 import com.lenshub.dto.CreateRentalRequest;
 import com.lenshub.dto.ExtendRentalResponse;
+import com.lenshub.dto.ReturnReportResponse;
 import com.lenshub.model.RentalExtension;
 import com.lenshub.repository.RentalExtensionRepository;
 import com.lenshub.exception.ApiException;
@@ -141,6 +142,45 @@ public class RentalService {
       throw new ApiException(HttpStatus.BAD_REQUEST, "Amount exceeds supported range");
     }
     return (int) amount;
+  }
+
+  @Transactional(isolation = Isolation.READ_COMMITTED)
+  public Rental returnRental(Long id, int damageFee) {
+    Rental rental = lockRental(id);
+    if (rental.getStatus() != RentalStatus.PICKED_UP) {
+      throw new ApiException(HttpStatus.CONFLICT, "Only picked-up rentals can be returned");
+    }
+    LocalDate today = getToday();
+    long lateDays = Math.max(0, ChronoUnit.DAYS.between(rental.getEndDate(), today));
+    long rate = rental.getDevice().getDailyRate();
+    long lateFeeTwice = rate * (Math.min(lateDays, 2) + 2 * Math.max(0, lateDays - 2));
+    int lateFee = (int) Math.min(rental.getDeposit(), (lateFeeTwice + 1) / 2);
+    long amountDue = (long) lateFee + damageFee;
+    rental.setLateFee(lateFee);
+    rental.setDamageFee(damageFee);
+    rental.setRefundAmount((int) Math.max(0, rental.getDeposit() - amountDue));
+    rental.setExtraCharge((int) Math.max(0, amountDue - rental.getDeposit()));
+    rental.setStatus(RentalStatus.RETURNED);
+    rental.setReturnedDate(today);
+    return rental;
+  }
+
+  public ReturnReportResponse getReturnReport(String rawFrom, String rawTo) {
+    LocalDate from = parseStrictDate(rawFrom, "from");
+    LocalDate to = parseStrictDate(rawTo, "to");
+    if (from.isAfter(to)) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "from cannot be after to");
+    }
+    List<Rental> rentals = rentalRepository.findByStatusAndReturnedDateBetween(RentalStatus.RETURNED, from, to);
+    long lateCount = rentals.stream()
+        .filter(rental -> rental.getReturnedDate().isAfter(rental.getEndDate()))
+        .count();
+    long revenue = rentals.stream()
+        .mapToLong(rental -> (long) rental.getRentalFee() + rental.getExtensionFee()
+            + rental.getLateFee() + rental.getDamageFee())
+        .sum();
+    int lateRate = rentals.isEmpty() ? 0 : (int) Math.round(100.0 * lateCount / rentals.size());
+    return new ReturnReportResponse(rentals.size(), lateCount, lateRate, revenue);
   }
 
   private Rental lockRental(Long id) {

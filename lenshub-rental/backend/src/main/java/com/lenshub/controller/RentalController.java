@@ -21,8 +21,14 @@ public class RentalController {
   @GetMapping
   public Map<String, List<Rental>> listRentals(
       @RequestParam(required = false) String status,
+      @RequestParam(required = false) String category,
       @RequestParam(required = false) String date) {
-    return Map.of("rentals", rentalService.listRentals(status, date));
+    return Map.of("rentals", rentalService.listRentals(status, category, date));
+  }
+
+  @PostMapping("/{id}/pickup")
+  public Map<String, Rental> pickUpRental(@PathVariable Long id) {
+    return Map.of("rental", rentalService.pickUpRental(id));
   }
 
   @PostMapping

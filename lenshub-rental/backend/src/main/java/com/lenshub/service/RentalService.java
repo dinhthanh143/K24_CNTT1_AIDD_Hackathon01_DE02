@@ -3,6 +3,9 @@ package com.lenshub.service;
 import com.lenshub.dto.CreateRentalRequest;
 import com.lenshub.exception.ApiException;
 import com.lenshub.model.Device;
+import com.lenshub.model.DeviceCategory;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 import com.lenshub.model.Rental;
 import com.lenshub.model.RentalStatus;
 import com.lenshub.repository.DeviceRepository;
@@ -57,7 +60,7 @@ public class RentalService {
     return deviceRepository.findAllByOrderByIdAsc();
   }
 
-  public List<Rental> listRentals(String statusFilter, String dateFilter) {
+  public List<Rental> listRentals(String statusFilter, String categoryFilter, String dateFilter) {
     RentalStatus status = null;
     if (statusFilter != null && !statusFilter.isEmpty()) {
       try {
@@ -67,15 +70,25 @@ public class RentalService {
       }
     }
 
+    DeviceCategory category;
+    try {
+      category = categoryFilter == null || categoryFilter.isEmpty()
+          ? null : DeviceCategory.valueOf(categoryFilter);
+    } catch (IllegalArgumentException ex) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Invalid category filter");
+    }
     List<Rental> rentals = rentalRepository.findAllByOrderByIdAsc();
+    if (category != null) {
+      rentals = rentals.stream().filter(r -> r.getDevice().getCategory() == category).toList();
+    }
     if (status != null) {
       final RentalStatus targetStatus = status;
       rentals = rentals.stream().filter(r -> r.getStatus() == targetStatus).toList();
     }
     if (dateFilter != null && !dateFilter.isEmpty()) {
-      final LocalDate targetDate = LocalDate.parse(dateFilter);
+      final LocalDate targetDate = parseStrictDate(dateFilter, "date");
       rentals = rentals.stream()
-          .filter(r -> !r.getStartDate().isAfter(targetDate) && r.getEndDate().isAfter(targetDate))
+          .filter(r -> !r.getStartDate().isAfter(targetDate) && !r.getEndDate().isBefore(targetDate))
           .toList();
     }
     return rentals;
@@ -86,6 +99,35 @@ public class RentalService {
         .anyMatch(other -> periodsOverlap(start, end, other.getStartDate(), other.getEndDate()));
   }
 
+  private Rental lockRental(Long id) {
+    Long deviceId = rentalRepository.findDeviceId(id)
+        .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Rental not found"));
+    lockDevice(deviceId);
+    return findRental(id);
+  }
+
+  private Rental findRental(Long id) {
+    return rentalRepository.findById(id)
+        .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Rental not found"));
+  }
+
+  private Device lockDevice(Long id) {
+    return deviceRepository.findByIdForUpdate(id)
+        .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Device not found"));
+  }
+
+  @Transactional(isolation = Isolation.READ_COMMITTED)
+  public Rental pickUpRental(Long id) {
+    Rental rental = lockRental(id);
+    if (rental.getStatus() != RentalStatus.RESERVED
+        || getToday().isBefore(rental.getStartDate()) || getToday().isAfter(rental.getEndDate())) {
+      throw new ApiException(HttpStatus.CONFLICT, "Pickup requires a reserved rental in its rental period");
+    }
+    rental.setStatus(RentalStatus.PICKED_UP);
+    return rental;
+  }
+
+  @Transactional(isolation = Isolation.READ_COMMITTED)
   public Rental createRental(CreateRentalRequest request) {
     if (request == null || request.getCustomerName() == null || request.getCustomerName().isBlank()) {
       throw new ApiException(HttpStatus.BAD_REQUEST, "customerName is required");
@@ -93,8 +135,7 @@ public class RentalService {
     if (request.getDeviceId() == null) {
       throw new ApiException(HttpStatus.BAD_REQUEST, "deviceId is required");
     }
-    Device device = deviceRepository.findById(request.getDeviceId())
-        .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Device not found"));
+    Device device = lockDevice(request.getDeviceId());
     LocalDate startDate = parseStrictDate(request.getStartDate(), "startDate");
     LocalDate endDate = parseStrictDate(request.getEndDate(), "endDate");
     if (startDate.isBefore(getToday())) {

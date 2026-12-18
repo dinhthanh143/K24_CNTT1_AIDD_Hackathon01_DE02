@@ -14,7 +14,10 @@
 Ghi đường dẫn các tệp quy ước dự án, đặc tả và kế hoạch trong repository (giảng viên chấm trực tiếp trên các tệp này). Ghi rõ tệp và mục chứa quyết định của bạn về trường hợp trả máy sớm (mục 4.3):
 
 ```text
-(Ghi tại đây)
+AGENTS.md
+docs/superpowers/specs/2026-12-18-lenshub-rental-design.md
+docs/superpowers/plans/2026-12-18-lenshub-rental.md
+Quyết định trả sớm nằm ở mục “Quyết định về trả máy sớm” của đặc tả.
 ```
 
 ---
@@ -65,9 +68,9 @@ Ghi các ca: trả trễ 1–2 ngày, trả trễ từ 3 ngày, phí trễ chạ
 
 | STT | Đoạn mã lỗi | Hậu quả khi chạy thật (ví dụ bằng dữ liệu mẫu) | Cách sửa đúng |
 |---|---|---|---|
-| 1 | | | |
-| 2 | | | |
-| 3 | | | |
+| 1 | `rental.getExtensionCount() > MAX_EXTENSION_COUNT` | Đơn #9 đã có hai lần gia hạn. Đổi ngày kết thúc từ 2026-12-29 đến 2026-12-30 sẽ lọt qua điều kiện, dù cần trả 409. | Đổi điều kiện thành `>= MAX_EXTENSION_COUNT` và kiểm tra trong giao dịch trước khi cập nhật. |
+| 2 | `other.getStartDate().isBefore(newEndDate)` | Gia hạn #7 đến 2026-12-24 sẽ đụng #8 đúng ngày 24. So sánh loại ngày bằng nhau và cho phép giữ trùng thiết bị. | Dùng `periodsOverlap(oldEndDate.plusDays(1), newEndDate, other.getStartDate(), other.getEndDate())` với đơn giữ cùng thiết bị. |
+| 3 | `Math.round(dailyRate * 0.8 * addedDays)` khi thêm trên ba ngày | Gia hạn #1 thêm năm ngày đến 2026-12-28 cho phí 1.200.000 thay vì 1.380.000. | Tính ba ngày đầu ở 100%, hai ngày còn lại ở 80%, rồi làm tròn tổng. |
 
 ---
 

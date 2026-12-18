@@ -3,7 +3,7 @@
 - **Mã đề:** 02
 - **Họ và tên: Đinh Đình Thành**
 - **Lớp: cntt1**
-- **Link repository GitHub:** https://github.com/dinhthanh143/K24_CNTT1_AIDD_Hackathon02
+- **Link repository GitHub:** https://github.com/dinhthanh143/K24_CNTT1_AIDD_Hackathon01_DE02
 - **Hệ điều hành:** Windows
 - **Phiên bản Java, Node.js:** Java 17.0.12, Node.js 24.19.0
 

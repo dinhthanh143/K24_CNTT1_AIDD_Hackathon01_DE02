@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { createRental, fetchDevices, fetchHealth, fetchRentals, pickUpRental } from "./api/rentalsApi";
+import { createRental, extendRental, fetchExtensions, fetchDevices, fetchHealth, fetchRentals, pickUpRental } from "./api/rentalsApi";
 
 const INITIAL_FORM = {
   deviceId: "1",
@@ -24,6 +24,28 @@ export default function App() {
   const [form, setForm] = useState(INITIAL_FORM);
   const [filters, setFilters] = useState({ status: "", category: "", date: "" });
   const [banner, setBanner] = useState(null);
+  const [extensionId, setExtensionId] = useState(null);
+  const [newEndDate, setNewEndDate] = useState("");
+  const [extensionHistory, setExtensionHistory] = useState(null);
+
+  async function showHistory(id) {
+    try {
+      const { history } = await fetchExtensions(id);
+      setExtensionHistory({ id, history });
+    } catch (err) {
+      setBanner({ type: "err", text: err.message });
+    }
+  }
+
+  async function submitExtension(event) {
+    event.preventDefault();
+    await runAction(async () => {
+      const result = await extendRental(extensionId, newEndDate);
+      setExtensionHistory({ id: extensionId, history: result.history });
+      setExtensionId(null);
+      return result;
+    }, ({ fee }) => `Đã gia hạn. Phí lần này: ${money(fee)}`);
+  }
 
   async function refreshList(nextFilters = filters) {
     try {
@@ -137,6 +159,10 @@ export default function App() {
                 <td>{money(rental.deposit)}</td>
                 <td>{STATUS_LABELS[rental.status] || rental.status}</td>
                 <td>
+                  {["RESERVED", "PICKED_UP"].includes(rental.status) && (
+                    <button onClick={() => { setExtensionId(rental.id); setNewEndDate(""); }}>Gia hạn</button>
+                  )}
+                  <button onClick={() => showHistory(rental.id)}>Lịch sử gia hạn</button>
                   {rental.status === "RESERVED" && (
                     <button onClick={() => runAction(() => pickUpRental(rental.id), () => `Đã nhận máy cho đơn #${rental.id}`)}>
                       Nhận máy
@@ -147,6 +173,29 @@ export default function App() {
             ))}
           </tbody>
         </table>
+        {extensionId !== null && (
+          <form onSubmit={submitExtension} className="filter-row">
+            <label>Ngày trả mới cho đơn #{extensionId}
+              <input type="date" required value={newEndDate} onChange={(e) => setNewEndDate(e.target.value)} />
+            </label>
+            <button type="submit">Xác nhận gia hạn</button>
+            <button type="button" onClick={() => setExtensionId(null)}>Đóng</button>
+          </form>
+        )}
+        {extensionHistory && (
+          <section>
+            <h3>Lịch sử gia hạn đơn #{extensionHistory.id}</h3>
+            {extensionHistory.history.length === 0 ? <p>Chưa có bản ghi chi tiết.</p> : (
+              <ul>
+                {extensionHistory.history.map((entry) => (
+                  <li key={entry.id}>
+                    {entry.createdDate} · {entry.oldEndDate} → {entry.newEndDate} · thêm {entry.addedDays} ngày · {money(entry.fee)}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        )}
       </div>
     </div>
   );

@@ -1,6 +1,9 @@
 package com.lenshub.service;
 
 import com.lenshub.dto.CreateRentalRequest;
+import com.lenshub.dto.ExtendRentalResponse;
+import com.lenshub.model.RentalExtension;
+import com.lenshub.repository.RentalExtensionRepository;
 import com.lenshub.exception.ApiException;
 import com.lenshub.model.Device;
 import com.lenshub.model.DeviceCategory;
@@ -25,14 +28,17 @@ public class RentalService {
 
   private final RentalRepository rentalRepository;
   private final DeviceRepository deviceRepository;
+  private final RentalExtensionRepository extensionRepository;
   private final String configuredToday;
 
   public RentalService(
       RentalRepository rentalRepository,
       DeviceRepository deviceRepository,
+      RentalExtensionRepository extensionRepository,
       @Value("${lenshub.today:2026-12-21}") String configuredToday) {
     this.rentalRepository = rentalRepository;
     this.deviceRepository = deviceRepository;
+    this.extensionRepository = extensionRepository;
     this.configuredToday = configuredToday;
   }
 
@@ -97,6 +103,44 @@ public class RentalService {
   private boolean hasConflict(Long deviceId, LocalDate start, LocalDate end) {
     return rentalRepository.findByDeviceIdAndStatusIn(deviceId, ACTIVE_STATUSES).stream()
         .anyMatch(other -> periodsOverlap(start, end, other.getStartDate(), other.getEndDate()));
+  }
+
+  @Transactional(isolation = Isolation.READ_COMMITTED)
+  public ExtendRentalResponse extendRental(Long id, String rawEndDate) {
+    LocalDate newEndDate = parseStrictDate(rawEndDate, "newEndDate");
+    Rental rental = lockRental(id);
+    LocalDate oldEndDate = rental.getEndDate();
+    long addedDays = ChronoUnit.DAYS.between(oldEndDate, newEndDate);
+    if (addedDays < 1 || addedDays > 7) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Extension must add between 1 and 7 days");
+    }
+    if (!ACTIVE_STATUSES.contains(rental.getStatus()) || oldEndDate.isBefore(getToday())
+        || rental.getExtensionCount() >= 2) {
+      throw new ApiException(HttpStatus.CONFLICT, "Rental cannot be extended");
+    }
+    if (hasConflict(rental.getDevice().getId(), oldEndDate.plusDays(1), newEndDate)) {
+      throw new ApiException(HttpStatus.CONFLICT, "Device is already rented in the extra days");
+    }
+    long rate = rental.getDevice().getDailyRate();
+    long priceTenths = rate * (10 * Math.min(3, addedDays) + 8 * Math.max(0, addedDays - 3));
+    int fee = checkedAmount((priceTenths + 5) / 10);
+    rental.setExtensionFee(checkedAmount((long) rental.getExtensionFee() + fee));
+    rental.setEndDate(newEndDate);
+    rental.setExtensionCount(rental.getExtensionCount() + 1);
+    extensionRepository.save(new RentalExtension(id, oldEndDate, newEndDate, (int) addedDays, fee, getToday()));
+    return new ExtendRentalResponse(rental, fee, extensionRepository.findByRentalIdOrderByIdAsc(id));
+  }
+
+  public List<RentalExtension> listExtensions(Long id) {
+    findRental(id);
+    return extensionRepository.findByRentalIdOrderByIdAsc(id);
+  }
+
+  private static int checkedAmount(long amount) {
+    if (amount > Integer.MAX_VALUE) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Amount exceeds supported range");
+    }
+    return (int) amount;
   }
 
   private Rental lockRental(Long id) {

@@ -31,6 +31,17 @@ CREATE TABLE rentals (
   CONSTRAINT fk_rentals_device FOREIGN KEY (device_id) REFERENCES devices(id)
 );
 
+CREATE TABLE rental_extensions (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  rental_id BIGINT NOT NULL,
+  old_end_date DATE NOT NULL,
+  new_end_date DATE NOT NULL,
+  added_days INT NOT NULL,
+  fee INT NOT NULL,
+  created_date DATE NOT NULL,
+  CONSTRAINT fk_rental_extensions_rental FOREIGN KEY (rental_id) REFERENCES rentals(id)
+);
+
 -- Default system date (LENSHUB_TODAY): 2026-12-21
 
 INSERT INTO devices (id, name, category, daily_rate, deposit) VALUES

@@ -23,6 +23,22 @@ export async function fetchRentals({ status = "", category = "", date = "" } = {
   return parseResponse(await fetch(`/api/rentals${query ? `?${query}` : ""}`));
 }
 
+async function postRentalAction(id, action, payload) {
+  return parseResponse(await fetch(`/api/rentals/${id}/${action}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  }));
+}
+
+export function extendRental(id, newEndDate) {
+  return postRentalAction(id, "extend", { newEndDate });
+}
+
+export function fetchExtensions(id) {
+  return fetch(`/api/rentals/${id}/extensions`).then(parseResponse);
+}
+
 export function pickUpRental(id) {
   return fetch(`/api/rentals/${id}/pickup`, { method: "POST" }).then(parseResponse);
 }
